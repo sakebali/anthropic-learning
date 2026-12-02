@@ -1,4 +1,3 @@
-import os
 import anthropic
 from dotenv import load_dotenv
 from anthropic import Anthropic
@@ -19,7 +18,7 @@ def add_assistant_message(messages, content):
 
 # Returns the stream manager WITHOUT opening it.
 # The request is only sent when the caller enters it with `with`.
-def chat(messages, system=None):
+def chat(messages, system=None, stop_sequences=None):
 
     parameters = {
         "model": "claude-sonnet-5-5",
@@ -29,6 +28,11 @@ def chat(messages, system=None):
 
     if system:
         parameters["system"] = system
+
+    # Claude stops as soon as its output contains any of these strings.
+    # The matched string itself is not included in the reply.
+    if stop_sequences:
+        parameters["stop_sequences"] = stop_sequences
 
     return client.messages.stream(**parameters)
 
@@ -49,6 +53,9 @@ def print_reply(stream_manager):
 #     """
 
 system_message = ""
+
+# Example: stop_sequences = ["5"] makes "count to 10" stop at "1, 2, 3, 4, "
+stop_sequences = []
 
 
 print("Type 'quit' or 'exit' (or press Ctrl+C) to stop.")
@@ -75,7 +82,9 @@ while True:
     # 2. Handle API errors without crashing. On any error, remove the
     #    unanswered user message so the history stays valid.
     try:
-        final_message = print_reply(chat(messages, system=system_message))
+        final_message = print_reply(
+            chat(messages, system=system_message, stop_sequences=stop_sequences)
+        )
     except KeyboardInterrupt:
         print("\nGoodbye!")
         break
@@ -98,7 +107,7 @@ while True:
         print("---------- ")
         continue
 
-    print(final_message.content)
+    # print(final_message.content)
 
     # 4. Refusal: Claude declined the request. Drop this turn so the
     #    conversation can carry on with a different message.
@@ -119,6 +128,10 @@ while True:
             print("---------- ")
             continue
         print("[Reply cut off: hit max_tokens. Raise max_tokens for longer answers.]")
+
+    # 6. Reply ended because it hit one of our stop sequences
+    if final_message.stop_reason == "stop_sequence":
+        print(f"[Stopped at stop sequence: {final_message.stop_sequence!r}]")
 
     print("---------- ")
     # Save the full list of content blocks (text + thinking), not just the text
